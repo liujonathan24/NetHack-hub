@@ -5,6 +5,7 @@
     nethack-plus status  runs/<name>
     nethack-plus summary runs/<name>
     nethack-plus resume  runs/<name>
+    nethack-plus compare runs/<a> runs/<b> --metrics balrog_min,max_dlvl,max_XL
 
 A run subcommand writes one vf-eval config per skill library and runs vf-eval on
 it (the libraries side by side). Each library's run lands in
@@ -113,6 +114,11 @@ def estimate(args, libraries: list[str]) -> dict:
     }
 
 
+def dollars(amount: float) -> str:
+    """Cents for a real estimate; a short test run costs less than one, which `$0.00` would hide."""
+    return f"${amount:.2f}" if amount >= 0.1 or amount == 0 else f"${amount:.3f}"
+
+
 def print_estimate(args, libraries: list[str], est: dict, balance: float) -> None:
     every = "at most " if est["upper_bound"] else ""
     print(
@@ -121,8 +127,10 @@ def print_estimate(args, libraries: list[str], est: dict, balance: float) -> Non
         + f" = {every}{est['games_per_library']} games per library, libraries {', '.join(libraries)}, model {args.model}"
     )
     for lib, cost in est["dollars_per_game"].items():
-        print(f"  {lib}: about ${cost:.2f} per game")
-    print(f"estimate: {every}${est['dollars']:.2f} in inference (from a token profile; the wallet is the billed truth)")
+        print(f"  {lib}: about {dollars(cost)} per game")
+    print(
+        f"estimate: {every}{dollars(est['dollars'])} in inference (from a token profile; the wallet is the billed truth)"
+    )
     print(f"wallet balance: ${balance:.2f}")
 
 
@@ -244,7 +252,12 @@ def run_args(parser: argparse.ArgumentParser, mode: str) -> None:
         metavar="FIELD=N",
         help="starting state: hp, max_hp, gold, xp_level, hunger",
     )
-    parser.add_argument("--harness", default="nethack")
+    parser.add_argument(
+        "--harness",
+        default="nethack",
+        help="the agent harness, a verifiers harness id: nethack (default, a plain tool-calling loop), "
+        "prime_agent or claude_code (each installs itself in the agent's box)",
+    )
     parser.add_argument("-o", "--out", default="runs", help="directory for run directories (default runs/)")
     parser.add_argument("--name", help="run name (default <mode>-<model>-<time>)")
     parser.add_argument("--push", action="store_true", help="upload results to Prime Evals (off by default)")
@@ -268,6 +281,13 @@ def main(argv: list[str] | None = None) -> int:
         ("served", "what the model was served, per library, and how the libraries differ"),
     ):
         sub.add_parser(name, help=help_text).add_argument("run", help="the run directory")
+    comparing = sub.add_parser("compare", help="several runs side by side, one row per run and library")
+    comparing.add_argument("runs", nargs="+", help="run directories")
+    comparing.add_argument(
+        "--metrics",
+        default=",".join(report.DEFAULT_METRICS),
+        help="comma list of the env's metrics and rewards to print (default %(default)s)",
+    )
     args = parser.parse_args(argv)
     if args.command in ("single", "explore"):
         args.attempts_given = "-a" in (argv or sys.argv) or "--attempts" in (argv or sys.argv)
@@ -283,6 +303,10 @@ def main(argv: list[str] | None = None) -> int:
         print(report.status(Path(args.run)))
     elif args.command == "summary":
         print(report.summary(Path(args.run)))
+    elif args.command == "compare":
+        print(
+            report.compare([Path(r) for r in args.runs], tuple(m.strip() for m in args.metrics.split(",") if m.strip()))
+        )
     elif args.command == "served":
         print(served.compare(Path(args.run)))
     elif args.command == "resume":
