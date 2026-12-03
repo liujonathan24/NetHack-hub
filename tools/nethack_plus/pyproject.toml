@@ -4,9 +4,14 @@ version = "0.1.0"
 description = "Run NetHack LLM experiments on Prime: single games or checkpointed exploration (Prime-Agent-Explore)"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    # The verifiers taskset: the nethack env, its tool server and DEFAULT_IMAGE. The commit
-    # and the game image move together (the image refuses a different game.py).
-    "nethack @ git+https://github.com/RL-Residency/residency-environments.git@adffc89#subdirectory=environments/nethack",
+    # The verifiers taskset: the nethack env, its tool server and DEFAULT_IMAGE. The env
+    # version and the game image move together (the image refuses a different game.py).
+    # This is the public Prime Hub wheel of env 0.0.87 (residency-environments adffc89,
+    # image r14), so the install needs no GitHub access.
+    "nethack @ https://hub.primeintellect.ai/jonathanliu/nethack/@45c2ed0d/nethack-0.0.87-py3-none-any.whl#sha256=64f87f493c36fc0d7b763213a97520836d34acdbda85192ea77b685ce44d17fd",
+    # The CLI runs `vf-eval`. verifiers 0.4.1 replaced it with `vf-run` (no resume, no
+    # push), and the env allows any 0.4.x, so the version is fixed here.
+    "verifiers==0.4.0",
 ]
 
 [project.scripts]
