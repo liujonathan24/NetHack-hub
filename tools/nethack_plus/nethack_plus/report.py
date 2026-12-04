@@ -1,4 +1,4 @@
-"""What a run did: live progress (`status`) and results (`summary`).
+"""What a run did: live progress (`status`), results (`summary`) and runs side by side (`compare`).
 
 A run is one row: a single-mode game, or an explore run scored by its attempt
 with the highest balrog_min. The summary gives each run, then the mean of each
@@ -9,6 +9,7 @@ each run's tokens (every attempt and every chooser call).
 from __future__ import annotations
 
 import json
+import os
 import time
 from collections import defaultdict
 from pathlib import Path
@@ -75,8 +76,16 @@ def summary(run: Path) -> str:
         )
     ]
     for arm in arms(run):
-        rows = [r for e in episodes(arm) if (r := run_row(e, price)) is not None]
+        played = episodes(arm)
+        rows = [r for e in played if (r := run_row(e, price)) is not None]
         lines += ["", f"== {arm.name}: {len(rows)} runs"]
+        lost = len(played) - len(rows)
+        if lost:
+            stops = sorted({t.get("stop_condition") or "?" for e in played for t in e["traces"]} & set(INFRA_STOPS))
+            lines.append(
+                f"left out: {lost} run{'s' if lost != 1 else ''} that never finished a game "
+                f"({', '.join(stops) or 'no trace'}); see {arm / 'vf-eval.log'}, then `nethack-plus resume {run}`"
+            )
         if not rows:
             continue
         lines.append(
@@ -120,6 +129,17 @@ def summary(run: Path) -> str:
     return "\n".join(lines)
 
 
+def _alive(pid: int) -> bool:
+    """Whether a process with this pid exists, on Linux and macOS alike (no /proc on macOS)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def status(run: Path, idle_after: float = 300.0) -> str:
     """One line per game seen in the tool servers' progress logs, newest state first."""
     lines = [
@@ -134,7 +154,7 @@ def status(run: Path, idle_after: float = 300.0) -> str:
             last = entries[-1]
             idle = now - last["t"]
             # The tool server runs on this host for as long as its game is being played.
-            alive = Path(f"/proc/{last['pid']}").exists()
+            alive = _alive(last["pid"])
             if last.get("terminated"):
                 state = "game over"
             elif not alive:
@@ -146,5 +166,57 @@ def status(run: Path, idle_after: float = 300.0) -> str:
                 f"{arm.name:<9} {last['seed']:>4} {last.get('attempt', 0):>3} {last.get('calls') or 0:>5} "
                 f"{last.get('dlvl', '-'):>4} {hp:>7} {last.get('xl', '-'):>3} {last.get('turn', '-'):>6} "
                 f"{idle / 60:>5.1f}m  {state}"
+            )
+    return "\n".join(lines)
+
+
+#: The columns `compare` prints when none are named.
+DEFAULT_METRICS = ("balrog_min", "balrog_max", "max_dlvl", "max_XL", "game_turns", "died")
+
+
+def _values(trace: dict) -> dict[str, float]:
+    """Every number a trace was scored with: its metrics, and each reward under its own name."""
+    values = dict(trace.get("metrics") or {})
+    values.update({name: reward.get("score") for name, reward in (trace.get("rewards") or {}).items()})
+    return values
+
+
+def compare(runs: list[Path], metrics: tuple[str, ...] = DEFAULT_METRICS) -> str:
+    """One row per run and skill library: the chosen metrics, averaged as `summary` averages.
+
+    A run counts by its best attempt (the highest balrog_min), each seed by the mean of its
+    repetitions, and a row is the mean of its per-seed means. Runs of different models,
+    harnesses or settings go side by side; compare like with like (same seeds, same budget).
+    """
+    width = max(11, *(len(m) for m in metrics))
+    lines = [
+        f"{'run':<30} {'model':<34} {'harness':<12} {'n':>3} "
+        + " ".join(f"{m:>{width}}" for m in metrics)
+        + f" {'$':>7}"
+    ]
+    for run in runs:
+        manifest = json.loads((run / "manifest.json").read_text())
+        price = prime.prices(manifest["model"])
+        for arm in arms(run):
+            harness = json.loads((arm / "config.json").read_text())["env"]["agent"]["harness"]["id"]
+            by_seed = defaultdict(list)
+            cost = 0.0
+            for episode in episodes(arm):
+                cost += sum(prime.cost(u, price) for t in episode["traces"] for u in _usages(t))
+                traces = [t for t in episode["traces"] if t.get("stop_condition") not in INFRA_STOPS]
+                if traces:
+                    by_seed[int(episode["task"]["data"]["seed"])].append(_values(max(traces, key=_score)))
+            cells = []
+            for metric in metrics:
+                seed_means = [
+                    sum(found) / len(found)
+                    for rows in by_seed.values()
+                    if (found := [float(row[metric]) for row in rows if row.get(metric) is not None])
+                ]
+                cells.append(f"{sum(seed_means) / len(seed_means):>{width}.4g}" if seed_means else f"{'-':>{width}}")
+            name = f"{run.name}/{arm.name}"
+            lines.append(
+                f"{name:<30} {manifest['model'].split('/')[-1]:<34} {harness:<12} "
+                f"{sum(len(rows) for rows in by_seed.values()):>3} " + " ".join(cells) + f" {cost:>7.2f}"
             )
     return "\n".join(lines)

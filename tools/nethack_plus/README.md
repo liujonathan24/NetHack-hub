@@ -1,11 +1,11 @@
 # nethack-plus
 
-One command per NetHack LLM experiment on Prime. It runs the verifiers `nethack` env from
-[residency-environments](https://github.com/RL-Residency/residency-environments) (pinned in
-`pyproject.toml`) through `vf-eval`, one run per skill library, side by side.
+One command per NetHack LLM experiment on Prime. It runs the verifiers `nethack` env (the
+public Prime Hub package [`jonathanliu/nethack`](https://app.primeintellect.ai/dashboard/environments/jonathanliu/nethack),
+pinned in `pyproject.toml`) through `vf-eval`, one run per skill library, side by side.
 
 ```bash
-uv tool install "nethack-plus @ git+https://github.com/liujonathan24/NetHack-hub.git@<commit>#subdirectory=tools/nethack_plus"
+uv tool install "nethack-plus @ git+https://github.com/liujonathan24/NetHack-hub.git#subdirectory=tools/nethack_plus"
 prime login            # or export PRIME_API_KEY
 
 # 5 seeds, 1 run each, up to 15 explore attempts per run, both libraries, map revealed
@@ -17,6 +17,7 @@ nethack-plus single -n 5 -r 15 --skills netcore,codehack --full-vision
 nethack-plus status  runs/<name>     # live games: seed, attempt, calls, Dlvl, HP, idle time
 nethack-plus summary runs/<name>     # per run, per seed (mean of reps), overall (mean of seed means), cost
 nethack-plus resume  runs/<name>     # re-run missing or failed runs
+nethack-plus compare runs/<a> runs/<b> --metrics balrog_min,max_dlvl,max_XL   # runs side by side
 ```
 
 It needs its own environment (`uv tool install`, or `uv sync` here): the Hub's own
@@ -33,6 +34,41 @@ It needs its own environment (`uv tool install`, or `uv sync` here): the Hub's o
   last checkpoint, no directive) and `--chooser blind` (the model picks, the directive is replaced
   by "Continue playing.") are the control arms. The env's README describes the algorithm and where
   it differs from the Hub's machine.
+
+## Harnesses
+
+`--harness` picks the program that plays; it is a verifiers harness id. The model is still `-m`.
+
+- `nethack` (default): a plain tool-calling loop that offers the model only the game's tools.
+  It works with every model.
+- `prime_agent`: Prime Agent. Its one tool is `ipython`, and it calls the skills from that kernel.
+- `claude_code`: Claude Code. It sees the skills as `mcp__nethack__*` tools.
+
+`prime_agent` and `claude_code` install themselves in the agent's box at the start of each game.
+
+```bash
+nethack-plus single -n 5 -r 1 --harness prime_agent
+nethack-plus single -n 5 -r 1 --harness claude_code
+```
+
+## Comparing runs
+
+`summary` reports one run. `compare` prints several runs in one table, one row per run and skill
+library, so models, harnesses and settings can be read side by side. It averages as `summary`
+does: a run counts by its best attempt, a seed by the mean of its repetitions, a row by the mean
+of its seeds.
+
+```bash
+nethack-plus single -n 5 -r 1 -m deepseek/deepseek-v4.1-flash-1017 --name flash
+nethack-plus single -n 5 -r 1 -m z-ai/glm-5.3 --name glm
+nethack-plus compare runs/flash runs/glm
+```
+
+`--metrics` names the columns, a comma list of the env's metrics and rewards. The default is
+`balrog_min,balrog_max,max_dlvl,max_XL,game_turns,died`. Others: `keystrokes`, `calls_graded`,
+`game_over`, `ascended`, `escaped`, `quit`, `continuations`, `graded`, `replay_matches_live`, and
+in explore `explore_run_score`, `explore_best_attempt`, `explore_attempts`. Every trace in
+`<library>/vf/run/traces.jsonl` holds all of them under `metrics` and `rewards`.
 
 ## Flags
 
@@ -51,6 +87,7 @@ It needs its own environment (`uv tool install`, or `uv sync` here): the Hub's o
 | `--max-tokens` | 32768 | output cap per model turn |
 | `--damage X`, `--xp X`, `--tune KNOB=X`, `--modify FIELD=N` | | game modifications; the prompt tells the model |
 | `--character` | `Val-hum-neu-fem` | or `random` |
+| `--harness` | `nethack` | `nethack`, `prime_agent` or `claude_code` (see Harnesses) |
 | `--every`, `--chooser` | 20, `model` | explore only |
 | `-o`, `--out`, `--name` | `runs/`, generated | where the run goes |
 | `--push` | off | upload to Prime Evals |
@@ -77,5 +114,9 @@ runs/<name>/
 ## Versions
 
 The env pin, the env's `DEFAULT_IMAGE` and the game image move together: the image refuses a
-tool server whose game module differs from its own. A new image means a new env commit, then a
+tool server whose game module differs from its own. A new image means a new env version, then a
 new pin here.
+
+The pin is the Hub wheel of env 0.0.87 (image r14), so the install needs no GitHub access.
+`verifiers` is fixed at 0.4.0: the CLI runs `vf-eval`, which 0.4.1 replaced with `vf-run` (no
+resume, no push). Moving to a newer env means porting `cli.py` to `vf-run` first.
