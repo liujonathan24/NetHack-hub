@@ -145,3 +145,11 @@ fork hooks.
 The env deploys to the Prime Hub as a wheel that carries the engine `.so` + data
 files (`hatch_build.py` build hook + the `artifacts` / `force-include` config in
 `environments/nethack/pyproject.toml`).
+
+## License
+
+This repository is under the [Apache License 2.0](LICENSE). It also carries
+parts of other projects under their own licenses (NetPlay, an NLE file, tables
+generated from NetHack, NetHackWiki extracts, BALROG's progression table);
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists each one. The NetHack
+engine it runs on is under the NetHack General Public License.
