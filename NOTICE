@@ -1,0 +1,12 @@
+NetHack-hub
+Copyright 2026 Jonathan Liu
+
+The code and documents in this repository are licensed under the Apache
+License, Version 2.0, except for the third-party parts listed in
+THIRD_PARTY_NOTICES.md. See LICENSE. This applies to every revision of the
+repository, including the revisions made before this file was added.
+
+The third-party parts keep their own licenses: NetPlay (MIT), files from NLE
+and tables generated from NetHack (NetHack General Public License), extracts
+from NetHackWiki (CC BY-SA 3.0), BALROG's progression table (MIT) and a patch
+from verifiers (MIT). THIRD_PARTY_NOTICES.md says where each one is.
